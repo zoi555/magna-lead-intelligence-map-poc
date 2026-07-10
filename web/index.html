@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magna Coverage Map POC — West London (real data)</title>
+<link rel="icon" href="data:,">
+<link href="vendor/maplibre-gl.css" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;font:14px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2933}
+  #map{position:absolute;inset:0}
+  .panel{position:absolute;background:#fff;border:1px solid #c9d0d6;border-radius:5px;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+  #controls{top:12px;left:12px;width:264px;padding:12px 14px;max-height:calc(100% - 24px);overflow:auto}
+  #controls h1{font-size:15px;margin:0 0 2px}
+  #controls .tag{font-size:11px;color:#8a3030;background:#f7e3e3;border:1px solid #e4b7b7;border-radius:3px;padding:1px 6px;display:inline-block;margin-bottom:8px}
+  #controls label.f{display:block;font-size:11px;color:#6b7480;text-transform:uppercase;letter-spacing:.4px;margin:12px 0 3px}
+  select,button{font:inherit;padding:5px 7px;border:1px solid #9aa4ad;border-radius:3px;background:#fff;width:100%}
+  .seg{display:flex;gap:0;margin-top:2px}
+  .seg button{border-radius:0;cursor:pointer}
+  .seg button:first-child{border-radius:3px 0 0 3px}
+  .seg button:last-child{border-radius:0 3px 3px 0}
+  .seg button.on{background:#26506e;color:#fff;border-color:#26506e}
+  .togs label{display:flex;align-items:center;gap:6px;font-size:12.5px;margin:5px 0;text-transform:none;letter-spacing:0;color:#1f2933}
+  .togs input{width:auto}
+  #legend{bottom:12px;left:12px;padding:10px 12px;font-size:12px;max-width:230px}
+  #legend b{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#6b7480}
+  .lg{display:flex;align-items:center;gap:6px;margin:3px 0}
+  .lg .sw{width:16px;height:12px;border:1px solid #9aa4ad;display:inline-block}
+  #detail{top:12px;right:12px;width:250px;padding:12px 14px;display:none}
+  #detail h2{margin:0 0 6px;font-size:15px}
+  #detail .kv{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:12.5px}
+  #detail .kv div{padding:3px 0;border-bottom:1px solid #eef1f3}
+  #detail textarea{width:100%;margin-top:6px;font:inherit;min-height:48px}
+  .chip{font-size:11px;border-radius:10px;padding:1px 7px;border:1px solid #c9d0d6}
+  .c-ok{color:#2f7d4f;background:#e6f2ea;border-color:#bfe0cc}
+  .c-warn{color:#8a6100;background:#fbf1d9;border-color:#e8d29a}
+  .c-block{color:#8a3030;background:#f7e3e3;border-color:#e4b7b7}
+  #tip{position:absolute;z-index:9;background:#1f2933;color:#fff;font-size:12px;padding:6px 8px;border-radius:4px;pointer-events:none;display:none;max-width:200px}
+  #tip b{color:#ffd9a0}
+  #planning{top:12px;left:290px;width:236px;padding:10px 12px}
+  #planning .prow{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;border-bottom:1px solid #eef1f3}
+  #planning .prow .n{font-weight:700}
+  #planning .prow.gap .n{color:#b06a12}
+  #planning .prow.over .n{color:#8a3030}
+  .shield{font:700 11px -apple-system,Arial,sans-serif;color:#fff;padding:1px 5px;border-radius:3px;border:1px solid rgba(0,0,0,.25);white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+  .shield.m{background:#123c66}
+  .shield.a{background:#3a9e63}
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#eef2f4;font-size:15px;color:#6b7480;z-index:20}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="tip"></div>
+<div id="loading">Loading real postcode &amp; road data…</div>
+
+<div id="controls" class="panel">
+  <h1>Magna coverage — West London</h1>
+  <span class="tag">POC · real data · mock coverage</span>
+  <label class="f">Granularity</label>
+  <div class="seg" id="segGran">
+    <button data-g="pc_areas">Area</button>
+    <button data-g="pc_districts" class="on">District</button>
+    <button data-g="pc_sectors">Sector</button>
+  </div>
+  <label class="f">Colour by</label>
+  <select id="metric">
+    <option value="runs">Run count</option>
+    <option value="leads">Leads found</option>
+    <option value="exported">Exported count</option>
+  </select>
+  <label class="f">Show</label>
+  <select id="showf">
+    <option value="all">All areas</option>
+    <option value="covered">Covered only</option>
+    <option value="uncovered">Uncovered only</option>
+  </select>
+  <label class="f">Road layers</label>
+  <div class="togs">
+    <label><input type="checkbox" id="tMotorways" checked> Motorways</label>
+    <label><input type="checkbox" id="tLabels" checked> Road number labels</label>
+  </div>
+  <label class="f">A-road display</label>
+  <select id="aMode">
+    <option value="hide">Hide A roads</option>
+    <option value="feeder" selected>Key feeder routes only</option>
+    <option value="primary">Primary A roads only</option>
+    <option value="all">All A roads</option>
+    <option value="custom">Custom road list</option>
+  </select>
+  <input type="text" id="customRoads" placeholder="e.g. A312, A40, A4020" style="display:none;margin-top:4px">
+  <div id="aModeNote" style="font-size:11px;color:#6b7480;margin-top:4px"></div>
+  <label class="f">Planning layers</label>
+  <div class="togs">
+    <label><input type="checkbox" id="tDelivery" checked> Delivery area boundary</label>
+    <label><input type="checkbox" id="tGaps"> Show remaining delivery gaps</label>
+    <label><input type="checkbox" id="tExpansion" checked> Expansion areas</label>
+  </div>
+</div>
+
+<div id="planning" class="panel">
+  <b style="font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#6b7480">Planning summary — <span id="planGran">districts</span></b>
+  <div id="planBody" style="margin-top:6px"></div>
+</div>
+
+<div id="legend" class="panel">
+  <b>Coverage intensity (<span id="lgMetric">run count</span>)</b>
+  <div id="lgItems"></div>
+  <div class="lg" style="margin-top:6px"><span class="sw" style="background:rgba(38,96,180,0.18);border:1px solid #2b6cb0"></span> delivery area</div>
+  <div class="lg"><span class="sw" style="background:rgba(232,150,25,0.42)"></span> remaining delivery gap</div>
+  <div class="lg"><span class="sw" style="background:none;border:2px solid #c85a00"></span> current territory / selected</div>
+  <div class="lg"><span class="sw" style="background:none;border:2px dashed #6a4a9a"></span> expansion</div>
+  <div class="lg"><span class="sw" style="background:none;border:2px solid #111"></span> hovered</div>
+  <div class="lg"><span class="sw" style="background:#123c66"></span> motorway &nbsp;<span class="sw" style="background:#3a9e63;margin-left:4px"></span> A road</div>
+</div>
+
+<div id="detail" class="panel">
+  <h2 id="dCode">—</h2>
+  <div id="dBody"></div>
+</div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script>
+const METRIC_MAX = {runs:5, leads:150, exported:60};
+// transparent BLUE -> PURPLE coverage ramp (bands 1..5+). No green in coverage.
+const COV_COLORS = ["rgba(84,120,205,0.32)","rgba(98,96,196,0.44)","rgba(118,74,186,0.56)",
+                    "rgba(138,58,176,0.68)","rgba(156,42,166,0.82)"];
+let coverage = {}, GRAN = "pc_districts", METRIC = "runs", labelMarkers = [];
+// delivery-area membership (loaded from delivery_area.json)
+let DELIVERY_DISTRICTS=new Set(), EXPANSION_DISTRICTS=new Set(),
+    DELIVERY_AREAS=new Set(), EXPANSION_AREAS=new Set();
+let LAYERS_REF=null;   // reference to loaded polygon FCs for summary counts
+function districtKey(code){ return code.includes(" ") ? code.split(" ")[0] : code; }
+// Key feeder routes = A roads commercially useful for Magna routing / territory planning.
+const KEY_FEEDERS = ["A312","A40","A4","A406","A316","A30","A308","A4020","A404","A4127","A3005"];
+let CUSTOM_ROADS = [];           // Owner/Admin custom keep-list (Custom mode)
+let primaryNums = new Set();     // A-road numbers that carry a Primary Route link
+const A_MODE_NOTE = {
+  hide:"A roads hidden — motorways only.",
+  feeder:"Feeder routes useful for Magna routing/territory planning (incl. A312).",
+  primary:"Primary Route Network A roads only (strategic, less detail).",
+  all:"Every A road in the clip — admin/debug view.",
+  custom:"Owner/Admin keep-list — type road numbers above."
+};
+
+function cov(code){ return coverage[code] || {runs:0,leads:0,exported:0,ignored:0,reactivation:0,first:"-",last:"-",boundary:false,cur:false,expansion:false}; }
+
+function showError(msg){
+  window._errShown = true;
+  const l=document.getElementById("loading");
+  l.style.display="flex";
+  l.style.background="#f7e3e3"; l.style.color="#8a3030";
+  l.innerHTML='<div style="max-width:640px;padding:22px;text-align:left;line-height:1.5">'+
+    '<b>Map failed to load.</b><br><br>'+String(msg).replace(/[<>&]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;"}[c]))+
+    '<br><br><span style="color:#6b7480;font-size:12px">See the browser console for detail. The favicon 404 is harmless.</span></div>';
+}
+
+// fetch + parse with per-file error reporting; never hangs on "Loading…"
+async function fetchJSON(name){
+  const url="data/"+name;
+  let res;
+  try { res = await fetch(url); }
+  catch(e){ throw new Error("Network error fetching "+name+": "+(e&&e.message||e)); }
+  if(!res.ok) throw new Error("Failed to load "+name+" — HTTP "+res.status+" "+res.statusText);
+  const text = await res.text();
+  try { return JSON.parse(text); }
+  catch(e){ throw new Error("JSON parse error in "+name+": "+(e&&e.message||e)); }
+}
+
+async function boot(){
+  let cvg, areas, districts, sectors, roads, delivArea, delivBoundary;
+  try {
+    [cvg, areas, districts, sectors, roads, delivArea, delivBoundary] = await Promise.all([
+      fetchJSON("coverage_mock.json"),
+      fetchJSON("pc_areas.geojson"),
+      fetchJSON("pc_districts.geojson"),
+      fetchJSON("pc_sectors.geojson"),
+      fetchJSON("roads.geojson"),
+      fetchJSON("delivery_area.json"),
+      fetchJSON("delivery_boundary.geojson"),
+    ]);
+  } catch(err){ showError(err.message||err); return; }
+  coverage = cvg;
+  DELIVERY_DISTRICTS=new Set(delivArea.deliveryDistricts);
+  EXPANSION_DISTRICTS=new Set(delivArea.expansionDistricts);
+  DELIVERY_AREAS=new Set(delivArea.deliveryAreas);
+  EXPANSION_AREAS=new Set(delivArea.expansionAreas);
+  const LAYERS = {pc_areas:areas, pc_districts:districts, pc_sectors:sectors};
+  LAYERS_REF = LAYERS;
+  // merge coverage + delivery membership into polygon properties
+  for(const key in LAYERS){
+    const isArea = key==="pc_areas";
+    LAYERS[key].features.forEach(f=>{
+      const code=f.properties.code, c=cov(code);
+      const dk=districtKey(code);
+      const inDelivery = isArea ? DELIVERY_AREAS.has(code) : DELIVERY_DISTRICTS.has(dk);
+      const isExpansion = isArea ? EXPANSION_AREAS.has(code) : EXPANSION_DISTRICTS.has(dk);
+      const targeted = c.runs>0;
+      // category: 0 outside/not-relevant · 1 in-delivery targeted · 2 in-delivery gap · 3 expansion
+      const category = inDelivery ? (targeted?1:2) : (isExpansion?3:0);
+      Object.assign(f.properties, {
+        runs:c.runs, leads:c.leads, exported:c.exported, ignored:c.ignored,
+        reactivation:c.reactivation, first:c.first, last:c.last,
+        cur:c.cur?1:0,
+        inDelivery: inDelivery?1:0, expansion: isExpansion?1:0,
+        boundary: inDelivery?1:0, covered: targeted?1:0, category
+      });
+    });
+  }
+
+  // NOTE: no 'glyphs' key at all. We use zero symbol/text layers — all road
+  // labels are HTML shields (maplibregl.Marker). Setting glyphs:undefined made
+  // MapLibre's style validator throw "glyphs: string expected, undefined found".
+  let map;
+  try {
+    map = new maplibregl.Map({
+      container:"map",
+      style:{version:8, sources:{}, layers:[
+        {id:"bg", type:"background", paint:{"background-color":"#f2f5f6"}}
+      ]},
+      center:[-0.34,51.49], zoom:10.2, attributionControl:false
+    });
+  } catch(err){
+    showError("MapLibre failed to initialise: "+(err&&err.message||err));
+    return;
+  }
+  map.on("error",(e)=>{
+    const msg=(e&&e.error&&e.error.message)||(e&&e.message)||"unknown MapLibre error";
+    console.error("MapLibre error:", msg, e);
+    if(!window._mapLoaded) showError("MapLibre error: "+msg);
+  });
+  map.addControl(new maplibregl.NavigationControl({showZoom:true,showCompass:false}),"bottom-right");
+  map.addControl(new maplibregl.AttributionControl({compact:false, customAttribution:
+    "Contains OS data © Crown copyright & database right 2026 · Royal Mail © copyright & database right 2026 · National Statistics © Crown copyright & database right 2026 · postcode polygons derived from current Code-Point Open (feasibility layer)"}),"bottom-right");
+
+  window._map = map; window._LAYERS = LAYERS; window._roads = roads;
+
+  map.on("load", ()=>{
+    // --- delivery area: very light blue transparent fill (dissolved boundary) ---
+    map.addSource("deliv",{type:"geojson", data:delivBoundary});
+    map.addLayer({id:"deliv-fill", source:"deliv", type:"fill",
+      paint:{"fill-color":"rgba(38,96,180,0.10)"}});
+
+    // --- postcode polygons: coverage shading (blue -> purple), uncovered transparent ---
+    map.addSource("pc",{type:"geojson", data:LAYERS[GRAN], generateId:true});
+    map.addLayer({id:"pc-fill", source:"pc", type:"fill",
+      paint:{"fill-color":fillColor(), "fill-opacity":1}});
+    // --- remaining delivery gaps: in-delivery but not targeted (amber), off by default ---
+    map.addLayer({id:"pc-gap", source:"pc", type:"fill",
+      filter:["all",["==",["get","inDelivery"],1],["==",["get","covered"],0]],
+      layout:{visibility:"none"},
+      paint:{"fill-color":"rgba(232,150,25,0.42)"}});
+
+    // --- roads: motorways dark blue (dominant), A roads green but lighter/thinner ---
+    map.addSource("roads",{type:"geojson", data:roads});
+    map.addLayer({id:"road-a-cas", source:"roads", type:"line",
+      filter:["==",["get","roadClass"],"A Road"],
+      paint:{"line-color":"#3a9e63","line-opacity":0.8,
+        "line-width":["interpolate",["linear"],["zoom"],9,0.9,13,3]}});
+    map.addLayer({id:"road-m-cas", source:"roads", type:"line",
+      filter:["==",["get","roadClass"],"Motorway"],
+      paint:{"line-color":"#123c66",
+        "line-width":["interpolate",["linear"],["zoom"],9,2.2,13,6]}});
+
+    // --- postcode outlines: thin grey; hover strong black; selected thick orange ---
+    map.addLayer({id:"pc-line", source:"pc", type:"line",
+      paint:{
+        "line-color":["case",["boolean",["feature-state","selected"],false],"#c85a00",
+                      ["boolean",["feature-state","hover"],false],"#111111","#9aa4ad"],
+        "line-width":["case",["boolean",["feature-state","selected"],false],3.4,
+                      ["boolean",["feature-state","hover"],false],3,0.6]}});
+    map.addLayer({id:"pc-uncov", source:"pc", type:"line",
+      filter:["==",["get","covered"],0],
+      paint:{"line-color":"#9aa4ad","line-dasharray":[2,2],"line-width":1}});
+    map.addLayer({id:"pc-cur", source:"pc", type:"line",
+      filter:["==",["get","cur"],1],
+      paint:{"line-color":"#c85a00","line-width":2.4}});
+    map.addLayer({id:"pc-exp", source:"pc", type:"line",
+      filter:["==",["get","expansion"],1],
+      paint:{"line-color":"#6a4a9a","line-dasharray":[4,2],"line-width":2}});
+
+    // --- delivery boundary outline: blue, on top ---
+    map.addLayer({id:"deliv-line", source:"deliv", type:"line",
+      paint:{"line-color":"#2b6cb0","line-width":2.4}});
+
+    try {
+      addRoadLabels(map, roads);
+      applyRoadMode();          // default: motorways + key feeder routes only
+      fitTo(map, LAYERS[GRAN]);
+      renderLegend();
+      renderPlanning();
+      window._mapLoaded = true;
+      document.getElementById("loading").style.display="none";
+    } catch(err){
+      showError("Error while building layers: "+(err&&err.message||err));
+    }
+  });
+
+  // hover + selection
+  let hoverId=null, selId=null;
+  window._clearSel=()=>{ if(selId!==null){ map.setFeatureState({source:"pc",id:selId},{selected:false}); selId=null; } };
+  const tip=document.getElementById("tip");
+  map.on("mousemove","pc-fill",(e)=>{
+    map.getCanvas().style.cursor="pointer";
+    const f=e.features[0];
+    if(hoverId!==null) map.setFeatureState({source:"pc",id:hoverId},{hover:false});
+    hoverId=f.id; map.setFeatureState({source:"pc",id:hoverId},{hover:true});
+    const p=f.properties;
+    tip.style.display="block";
+    tip.style.left=(e.point.x+14)+"px"; tip.style.top=(e.point.y+14)+"px";
+    tip.innerHTML=`<b>${p.code}</b><br>Times targeted: ${p.runs}<br>Last targeted: ${p.last}<br>Leads found: ${p.leads}<br>Exported: ${p.exported}`;
+  });
+  map.on("mouseleave","pc-fill",()=>{
+    map.getCanvas().style.cursor="";
+    if(hoverId!==null) map.setFeatureState({source:"pc",id:hoverId},{hover:false});
+    hoverId=null; tip.style.display="none";
+  });
+  map.on("click","pc-fill",(e)=>{
+    const f=e.features[0];
+    if(selId!==null) map.setFeatureState({source:"pc",id:selId},{selected:false});
+    selId=f.id; map.setFeatureState({source:"pc",id:selId},{selected:true});
+    showDetail(f.properties);
+  });
+
+  // controls
+  document.getElementById("segGran").addEventListener("click",(e)=>{
+    const b=e.target.closest("button"); if(!b) return;
+    GRAN=b.dataset.g; selId=null;
+    document.querySelectorAll("#segGran button").forEach(x=>x.classList.toggle("on",x===b));
+    map.getSource("pc").setData(LAYERS[GRAN]);
+    applyShowFilter(); fitTo(map,LAYERS[GRAN]); renderPlanning();
+  });
+  document.getElementById("metric").addEventListener("change",(e)=>{
+    METRIC=e.target.value; map.setPaintProperty("pc-fill","fill-color",fillColor());
+    document.getElementById("lgMetric").textContent={runs:"run count",leads:"leads found",exported:"exported count"}[METRIC];
+    renderLegend();
+  });
+  document.getElementById("showf").addEventListener("change",applyShowFilter);
+  const setVis=(id,on)=>map.setLayoutProperty(id,"visibility",on?"visible":"none");
+  // road controls
+  document.getElementById("tMotorways").addEventListener("change",applyRoadMode);
+  document.getElementById("tLabels").addEventListener("change",applyRoadMode);
+  document.getElementById("aMode").addEventListener("change",(e)=>{
+    document.getElementById("customRoads").style.display = e.target.value==="custom" ? "" : "none";
+    applyRoadMode();
+  });
+  document.getElementById("customRoads").addEventListener("input",(e)=>{
+    CUSTOM_ROADS = e.target.value.toUpperCase().split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+    applyRoadMode();
+  });
+  // planning layers
+  document.getElementById("tDelivery").addEventListener("change",e=>{
+    setVis("deliv-fill",e.target.checked); setVis("deliv-line",e.target.checked);
+  });
+  document.getElementById("tGaps").addEventListener("change",e=>setVis("pc-gap",e.target.checked));
+  document.getElementById("tExpansion").addEventListener("change",e=>setVis("pc-exp",e.target.checked));
+
+  function applyShowFilter(){
+    const v=document.getElementById("showf").value;
+    const base = v==="covered"?[">",["get","runs"],0] : v==="uncovered"?["==",["get","covered"],0] : null;
+    map.setFilter("pc-fill", base);
+    map.setFilter("pc-line", base);
+  }
+  window._applyShowFilter=applyShowFilter;
+}
+
+function fillColor(){
+  const max=METRIC_MAX[METRIC];
+  // step on selected metric -> transparent blue -> purple. Uncovered = transparent
+  // so the light-blue delivery fill / neutral background shows through.
+  const step=["step",["get",METRIC], COV_COLORS[0]];
+  for(let i=0;i<5;i++){ step.push((i+1)*max/5, COV_COLORS[i]); }
+  return ["case",["==",["get","covered"],0], "rgba(0,0,0,0)", step];
+}
+
+function addRoadLabels(map, roads){
+  // one HTML shield per road number at the midpoint of its longest link.
+  // Also build primaryNums (numbers with any Primary Route link).
+  const best={};
+  roads.features.forEach(f=>{
+    const num=f.properties.roadNumber; if(!num) return;
+    if(f.properties.primary===1) primaryNums.add(num);
+    const coords = f.geometry.type==="LineString"?f.geometry.coordinates:f.geometry.coordinates.flat();
+    const len=coords.length;
+    if(!best[num] || len>best[num].len){ best[num]={len, mid:coords[Math.floor(coords.length/2)], cls:f.properties.roadClass}; }
+  });
+  Object.entries(best).forEach(([num,info])=>{
+    const cls=(info.cls==="Motorway"?"m":"a");
+    const el=document.createElement("div");
+    el.className="shield "+cls;
+    el.textContent=num;
+    const m=new maplibregl.Marker({element:el}).setLngLat(info.mid).addTo(map);
+    labelMarkers.push({num, cls, marker:m});   // metadata for per-mode visibility
+  });
+}
+
+// Apply the current A-road display mode + motorway/label toggles.
+function applyRoadMode(){
+  const map=window._map;
+  const mode=document.getElementById("aMode").value;
+  const showLabels=document.getElementById("tLabels").checked;
+  const mOn=document.getElementById("tMotorways").checked;
+  document.getElementById("aModeNote").textContent=A_MODE_NOTE[mode]||"";
+
+  map.setLayoutProperty("road-m-cas","visibility", mOn?"visible":"none");
+
+  let aVisible=true, aFilter=["==",["get","roadClass"],"A Road"];
+  if(mode==="hide"){ aVisible=false; }
+  else if(mode==="feeder"){ aFilter=["all",["==",["get","roadClass"],"A Road"],["in",["get","roadNumber"],["literal",KEY_FEEDERS]]]; }
+  else if(mode==="primary"){ aFilter=["all",["==",["get","roadClass"],"A Road"],["==",["get","primary"],1]]; }
+  else if(mode==="custom"){ aFilter=["all",["==",["get","roadClass"],"A Road"],["in",["get","roadNumber"],["literal",CUSTOM_ROADS]]]; }
+  map.setFilter("road-a-cas", aFilter);
+  map.setLayoutProperty("road-a-cas","visibility", aVisible?"visible":"none");
+
+  const aShown=(num)=> mode==="hide" ? false
+    : mode==="all" ? true
+    : mode==="feeder" ? KEY_FEEDERS.includes(num)
+    : mode==="primary" ? primaryNums.has(num)
+    : mode==="custom" ? CUSTOM_ROADS.includes(num) : false;
+  labelMarkers.forEach(o=>{
+    const show = showLabels && (o.cls==="m" ? mOn : aShown(o.num));
+    o.marker.getElement().style.display = show ? "" : "none";
+  });
+}
+
+function fitTo(map, fc){
+  let b=new maplibregl.LngLatBounds();
+  fc.features.forEach(f=>eachCoord(f.geometry,c=>b.extend(c)));
+  if(!b.isEmpty()) map.fitBounds(b,{padding:40, duration:400});
+}
+function eachCoord(g,cb){
+  const w=(a)=>{ if(typeof a[0]==="number") cb(a); else a.forEach(w); };
+  w(g.coordinates);
+}
+
+function renderLegend(){
+  const el=document.getElementById("lgItems");
+  let rows;
+  if(METRIC==="runs"){
+    // run count: 0, 1, 2, 3, 4, 5+
+    rows = `<div class="lg"><span class="sw" style="background:#eef1f4;border-style:dashed"></span> 0 (not targeted)</div>`
+         + ["1","2","3","4","5+"].map((lab,i)=>
+             `<div class="lg"><span class="sw" style="background:${COV_COLORS[i]}"></span> ${lab}</div>`).join("");
+  } else {
+    // leads found / exported count: none, low, medium, high, very high
+    const bands=[["none (not targeted)","#eef1f4",true],["low",COV_COLORS[0]],
+                 ["medium",COV_COLORS[1]],["high",COV_COLORS[3]],["very high",COV_COLORS[4]]];
+    rows = bands.map(([lab,c,dash])=>
+      `<div class="lg"><span class="sw" style="background:${c}${dash?";border-style:dashed":""}"></span> ${lab}</div>`).join("");
+  }
+  el.innerHTML = rows;
+}
+
+// Planning summary counts, for the current granularity.
+function renderPlanning(){
+  const fc = LAYERS_REF && LAYERS_REF[GRAN]; if(!fc) return;
+  const label = {pc_areas:"areas", pc_districts:"districts", pc_sectors:"sectors"}[GRAN];
+  document.getElementById("planGran").textContent = label;
+  let inB=0, tgt=0, gap=0, exp=0, over=0;
+  fc.features.forEach(f=>{
+    const p=f.properties;
+    if(p.inDelivery){ inB++; if(p.covered) tgt++; else gap++; }
+    if(p.expansion) exp++;
+    if(p.runs>=5) over++;
+  });
+  const row=(cls,lab,n)=>`<div class="prow ${cls}"><span>${lab}</span><span class="n">${n}</span></div>`;
+  document.getElementById("planBody").innerHTML =
+    row("", "Delivery "+label+" in boundary", inB) +
+    row("", "Targeted within delivery area", tgt) +
+    row("gap", "Not yet targeted (gaps)", gap) +
+    row("", "Outside area / expansion", exp) +
+    row("over", "Over-targeted (5+ runs)", over);
+}
+
+function showDetail(p){
+  document.getElementById("detail").style.display="block";
+  document.getElementById("dCode").innerHTML = p.code + " " +
+    (p.expansion? '<span class="chip c-warn">Expansion</span>' : p.boundary? '<span class="chip c-ok">In-boundary</span>' : '<span class="chip">Edge/out</span>');
+  const kv=(k,v)=>`<div>${k}</div><div>${v}</div>`;
+  document.getElementById("dBody").innerHTML = `<div class="kv">
+    ${kv("Total runs", p.runs + (p.runs==0?' <span class="chip c-warn">never</span>':''))}
+    ${kv("First targeted", p.first)}
+    ${kv("Last targeted", p.last)}
+    ${kv("Leads generated", p.leads)}
+    ${kv("Ignored leads", p.ignored)}
+    ${kv("Reactivation matches", p.reactivation)}
+    ${kv("Exported count", p.exported)}
+  </div>
+  <label class="f" style="font-size:11px;color:#6b7480;text-transform:uppercase;letter-spacing:.4px;margin-top:8px;display:block">Notes</label>
+  <textarea placeholder="Add a note about ${p.code}…"></textarea>
+  <button style="margin-top:6px" onclick="document.getElementById('detail').style.display='none'">Close</button>`;
+}
+
+// watchdog: never hang forever on "Loading…"
+setTimeout(()=>{
+  if(!window._mapLoaded && !window._errShown){
+    showError("Timed out after 20s waiting for the map to load. "+
+      "Check the console and that data/*.geojson served (HTTP 200).");
+  }
+}, 20000);
+
+window.addEventListener("error",(e)=>{
+  if(!window._mapLoaded){ window._errShown=true; showError("Script error: "+(e.message||e)); }
+});
+
+boot().catch((e)=>{ window._errShown=true; showError((e&&e.message)||e); });
+</script>
+</body>
+</html>
